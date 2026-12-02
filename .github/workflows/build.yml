@@ -1,4 +1,4 @@
-name: Build ZTE E8820 16M USB-WAN
+name: Build ZTE E8820 32M USB-WAN
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
       - name: Clone lean LEDE
         run: git clone --depth 1 https://github.com/coolsnowwolf/lede lede
 
-      - name: Prepare config
+      - name: Prepare config and patches
         run: |
           cd lede
           curl -fsSL -o .config https://raw.githubusercontent.com/1980490718/Actions-OpenWrt/main/ZTE_E8820.config
@@ -26,6 +26,37 @@ jobs:
           open(".config","w").write("\n".join(lines) + "\n")
           print("config lines:", len(lines))
           PY
+
+          python3 - <<'PYDTS'
+          dts = "target/linux/ath79/dts/qca9563_zte_e8820.dts"
+          out, in_art = [], False
+          for l in open(dts).read().split("\n"):
+              if "art: partition@ff0000" in l:
+                  in_art = True
+                  l = l.replace("partition@ff0000", "partition@1ff0000")
+              elif in_art and "0xff0000 0x010000" in l:
+                  l = l.replace("0xff0000 0x010000", "0x1ff0000 0x010000")
+              elif in_art and "read-only" in l:
+                  continue
+              elif in_art and l.strip() == "};":
+                  in_art = False
+              if "0x050000 0xfa0000" in l:
+                  l = l.replace("0x050000 0xfa0000", "0x050000 0x1fa0000")
+              out.append(l)
+          open(dts, "w").write("\n".join(out))
+          print("dts patched")
+
+          python3 - <<'PYMK'
+          mk = "target/linux/ath79/image/generic.mk"
+          t = open(mk).read()
+          blk = t.split("define Device/zte_e8820")[1].split("endef")[0]
+          t = t.replace(blk, blk.replace("IMAGE_SIZE := 16000k", "IMAGE_SIZE := 32384k"))
+          open(mk, "w").write(t)
+          print("mk patched")
+          PYMK
+
+          grep -n "1fa0000\|1ff0000" target/linux/ath79/dts/qca9563_zte_e8820.dts
+          grep -A6 "define Device/zte_e8820" target/linux/ath79/image/generic.mk | grep IMAGE_SIZE
           grep -c "CONFIG_PACKAGE_kmod-usb-net" .config || true
 
       - name: Update feeds
@@ -51,16 +82,13 @@ jobs:
         if: always()
         run: |
           ls -l lede/bin/targets/ath79/generic/ || true
-          echo "--- image size lines ---"
-          grep -iE "too big|exceeds|check-size|Error [0-9]|make.*Error" lede/build.log | tail -30 || true
-          echo "--- rootfs size ---"
-          du -sh lede/build_dir/target-*/root-* 2>/dev/null || true
+          grep -iE "too big|exceeds|check-size|Error [0-9]" lede/build.log | tail -20 || true
 
       - name: Upload firmware
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e8820-16m-firmware
+          name: e8820-32m-firmware
           path: |
             lede/bin/targets/ath79/generic/*
           if-no-files-found: warn
