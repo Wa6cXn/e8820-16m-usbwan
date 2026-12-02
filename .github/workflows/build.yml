@@ -41,20 +41,32 @@ jobs:
         run: cd lede && make -j$(nproc) download
 
       - name: Build
-        run: cd lede && make -j$(nproc) V=s 2>&1 | tee build.log
+        shell: bash
+        run: |
+          set -o pipefail
+          cd lede
+          make -j$(nproc) V=s 2>&1 | tee build.log
 
       - name: Show result
-        run: ls -lh lede/bin/targets/ath79/generic/ || true
+        if: always()
+        run: |
+          ls -l lede/bin/targets/ath79/generic/ || true
+          echo "--- image size lines ---"
+          grep -iE "too big|exceeds|check-size|Error [0-9]|make.*Error" lede/build.log | tail -30 || true
+          echo "--- rootfs size ---"
+          du -sh lede/build_dir/target-*/root-* 2>/dev/null || true
 
       - name: Upload firmware
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e8820-16m-firmware
-          path: lede/bin/targets/ath79/generic/*.bin
+          path: |
+            lede/bin/targets/ath79/generic/*
           if-no-files-found: warn
 
-      - name: Upload log on failure
-        if: failure()
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
