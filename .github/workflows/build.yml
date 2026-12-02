@@ -3,7 +3,7 @@ name: Build ZTE E8820 32M USB-WAN
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
 
 jobs:
   build:
@@ -14,50 +14,10 @@ jobs:
 
       - name: Prepare config and patches
         run: |
-          cd lede
-          curl -fsSL -o .config https://raw.githubusercontent.com/1980490718/Actions-OpenWrt/main/ZTE_E8820.config
-          python3 - <<'PY'
-          pkgs = ["kmod-usb-net","kmod-usb-net-cdc-ether","kmod-usb-net-cdc-mbim","kmod-usb-net-cdc-ncm","kmod-usb-net-rndis","kmod-usb-net-qmi-wwan","kmod-usb-serial","kmod-usb-serial-option","usb-modeswitch","usb-modeswitch-data","uqmi","comgt"]
-          lines = [l.rstrip() for l in open(".config")]
-          for p in pkgs:
-              key = "CONFIG_PACKAGE_%s=y" % p
-              if key not in lines:
-                  lines.append(key)
-          open(".config","w").write("\n".join(lines) + "\n")
-          print("config lines:", len(lines))
-          PY
-
-          python3 - <<'PYDTS'
-          dts = "target/linux/ath79/dts/qca9563_zte_e8820.dts"
-          out, in_art = [], False
-          for l in open(dts).read().split("\n"):
-              if "art: partition@ff0000" in l:
-                  in_art = True
-                  l = l.replace("partition@ff0000", "partition@1ff0000")
-              elif in_art and "0xff0000 0x010000" in l:
-                  l = l.replace("0xff0000 0x010000", "0x1ff0000 0x010000")
-              elif in_art and "read-only" in l:
-                  continue
-              elif in_art and l.strip() == "};":
-                  in_art = False
-              if "0x050000 0xfa0000" in l:
-                  l = l.replace("0x050000 0xfa0000", "0x050000 0x1fa0000")
-              out.append(l)
-          open(dts, "w").write("\n".join(out))
-          print("dts patched")
-
-          python3 - <<'PYMK'
-          mk = "target/linux/ath79/image/generic.mk"
-          t = open(mk).read()
-          blk = t.split("define Device/zte_e8820")[1].split("endef")[0]
-          t = t.replace(blk, blk.replace("IMAGE_SIZE := 16000k", "IMAGE_SIZE := 32384k"))
-          open(mk, "w").write(t)
-          print("mk patched")
-          PYMK
-
-          grep -n "1fa0000\|1ff0000" target/linux/ath79/dts/qca9563_zte_e8820.dts
-          grep -A6 "define Device/zte_e8820" target/linux/ath79/image/generic.mk | grep IMAGE_SIZE
-          grep -c "CONFIG_PACKAGE_kmod-usb-net" .config || true
+          set -e
+          curl -fsSL -o lede/.config https://raw.githubusercontent.com/1980490718/Actions-OpenWrt/main/ZTE_E8820.config
+          bash patch.sh
+          head -3 lede/.config
 
       - name: Update feeds
         run: |
@@ -89,8 +49,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e8820-32m-firmware
-          path: |
-            lede/bin/targets/ath79/generic/*
+          path: lede/bin/targets/ath79/generic/*
           if-no-files-found: warn
 
       - name: Upload build log
