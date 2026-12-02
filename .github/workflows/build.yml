@@ -1,51 +1,47 @@
 name: Build ZTE E8820 32M USB-WAN
-
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
-
 jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-
       - name: Clone lean LEDE
         run: git clone --depth 1 https://github.com/coolsnowwolf/lede lede
-
+      - name: Pin ath79 kernel to 6.6
+        run: |
+          cd lede
+          sed -i 's/^KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=6.6/' target/linux/ath79/Makefile
+          grep -n KERNEL_PATCHVER target/linux/ath79/Makefile
+          test -f target/linux/ath79/config-6.6
       - name: Prepare config and patches
         run: |
           set -e
           curl -fsSL -o lede/.config https://raw.githubusercontent.com/1980490718/Actions-OpenWrt/main/ZTE_E8820.config
           bash patch.sh
           head -3 lede/.config
-
       - name: Update feeds
         run: |
           cd lede
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-
       - name: Defconfig
         run: cd lede && make defconfig
-
       - name: Download
         run: cd lede && make -j$(nproc) download
-
       - name: Build
         shell: bash
         run: |
           set -o pipefail
           cd lede
           make -j$(nproc) V=s 2>&1 | tee build.log
-
       - name: Show result
         if: always()
         run: |
           ls -l lede/bin/targets/ath79/generic/ || true
           grep -iE "too big|exceeds|check-size|Error [0-9]" lede/build.log | tail -20 || true
-
       - name: Upload firmware
         if: always()
         uses: actions/upload-artifact@v4
@@ -53,7 +49,6 @@ jobs:
           name: e8820-32m-firmware
           path: lede/bin/targets/ath79/generic/*
           if-no-files-found: warn
-
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
