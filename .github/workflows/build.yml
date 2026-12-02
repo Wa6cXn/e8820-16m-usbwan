@@ -1,0 +1,62 @@
+name: Build ZTE E8820 16M USB-WAN
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Clone lean LEDE
+        run: git clone --depth 1 https://github.com/coolsnowwolf/lede lede
+
+      - name: Prepare config
+        run: |
+          cd lede
+          curl -fsSL -o .config https://raw.githubusercontent.com/1980490718/Actions-OpenWrt/main/ZTE_E8820.config
+          python3 - <<'PY'
+          pkgs = ["kmod-usb-net","kmod-usb-net-cdc-ether","kmod-usb-net-cdc-mbim","kmod-usb-net-cdc-ncm","kmod-usb-net-rndis","kmod-usb-net-qmi-wwan","kmod-usb-serial","kmod-usb-serial-option","usb-modeswitch","usb-modeswitch-data","uqmi","comgt"]
+          lines = [l.rstrip() for l in open(".config")]
+          for p in pkgs:
+              key = "CONFIG_PACKAGE_%s=y" % p
+              if key not in lines:
+                  lines.append(key)
+          open(".config","w").write("\n".join(lines) + "\n")
+          print("config lines:", len(lines))
+          PY
+          grep -c "CONFIG_PACKAGE_kmod-usb-net" .config || true
+
+      - name: Update feeds
+        run: |
+          cd lede
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Defconfig
+        run: cd lede && make defconfig
+
+      - name: Download
+        run: cd lede && make -j$(nproc) download
+
+      - name: Build
+        run: cd lede && make -j$(nproc) V=s 2>&1 | tee build.log
+
+      - name: Show result
+        run: ls -lh lede/bin/targets/ath79/generic/ || true
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: e8820-16m-firmware
+          path: lede/bin/targets/ath79/generic/*.bin
+          if-no-files-found: warn
+
+      - name: Upload log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: lede/build.log
+          if-no-files-found: ignore
