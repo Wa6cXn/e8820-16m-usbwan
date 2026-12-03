@@ -1,0 +1,186 @@
+name: LEDE 6.6 E8820 32M art-embedded
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3 python3-setuptools python3-pip rsync swig unzip zlib1g-dev file wget
+
+      - name: Clone lean LEDE
+        run: |
+          git clone --depth 1 https://github.com/coolsnowwolf/lede.git lede
+          cd lede
+          git log --oneline -1
+
+      - name: Pin kernel 6.6 and patch 32M layout
+        run: |
+          cd lede
+          sed -i 's@^KERNEL_PATCHVER.*@KERNEL_PATCHVER:=6.6@' target/linux/ath79/Makefile
+          python3 - <<'PY'
+          import re
+          dts = 'target/linux/ath79/dts/qca9563_zte_e8820.dts'
+          s = open(dts).read()
+          s = s.replace('reg = <0x050000 0xfa0000>;', 'reg = <0x050000 0x1fa0000>;')
+          s = s.replace('partition@ff0000', 'partition@1ff0000')
+          s = s.replace('reg = <0xff0000 0x010000>;', 'reg = <0x1ff0000 0x010000>;')
+          s = s.replace('mtd-mac-address = <&art 0xc>;', 'mtd-mac-address = <&art 0x0>;')
+          s = re.sub(r'(art: partition@1ff0000 \{.*?)read-only;\s*', r'\1', s, flags=re.S)
+          if 'syscon-no-reset' not in s:
+              s = s.replace('&eth0 {\n', '&eth0 {\n\tsyscon-no-reset;\n')
+          for n in ('0', '1'):
+              node = '&usb_phy%s {' % n
+              if node in s:
+                  s = s.replace(node, node + '\n\treset-names = "phy", "suspend-override";')
+          open(dts, 'w').write(s)
+          print('=== dts ===')
+          print('\n'.join([l for l in s.splitlines() if 'partition@' in l or 'reg = <0x0' in l or 'mtd-' in l]))
+
+          mk = 'target/linux/ath79/image/generic.mk'
+          lines = open(mk).read().splitlines(True)
+          out, inside = [], False
+          for ln in lines:
+              if ln.startswith('define Device/zte_e8820'):
+                  inside = True
+              if inside and 'IMAGE_SIZE := 16000k' in ln:
+                  ln = ln.replace('16000k', '32384k')
+              out.append(ln)
+              if inside and ln.startswith('endef'):
+                  inside = False
+          open(mk, 'w').write(''.join(out))
+          print('=== mk ===')
+          print(''.join([l for l in out if 'IMAGE_SIZE' in l and '32384k' in l]))
+          PY
+
+      - name: Write .config
+        run: |
+          cd lede
+          cat > .config <<'EOF'
+          CONFIG_TARGET_ath79=y
+          CONFIG_TARGET_ath79_generic=y
+          CONFIG_TARGET_MULTI_PROFILE=y
+          CONFIG_TARGET_DEVICE_ath79_generic_DEVICE_zte_e8820=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
+          CONFIG_PACKAGE_kmod-usb2=y
+          CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
+          CONFIG_PACKAGE_kmod-usb-net=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
+          CONFIG_PACKAGE_kmod-usb-net-cdc-eem=y
+          CONFIG_PACKAGE_kmod-usb-net-rndis=y
+          CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
+          CONFIG_PACKAGE_kmod-usb-net-ipheth=y
+          CONFIG_PACKAGE_kmod-usb-wwan=y
+          CONFIG_PACKAGE_kmod-usb-serial=y
+          CONFIG_PACKAGE_kmod-usb-serial-option=y
+          CONFIG_PACKAGE_kmod-usb-serial-wwan=y
+          CONFIG_PACKAGE_kmod-usb-serial-ch341=y
+          CONFIG_PACKAGE_kmod-usb-serial-ftdi=y
+          CONFIG_PACKAGE_kmod-usb-serial-pl2303=y
+          CONFIG_PACKAGE_kmod-usb-acm=y
+          CONFIG_PACKAGE_usb-modeswitch=y
+          CONFIG_PACKAGE_usb-modeswitch-data=y
+          CONFIG_PACKAGE_usbutils=y
+          CONFIG_PACKAGE_uqmi=y
+          CONFIG_PACKAGE_comgt=y
+          CONFIG_PACKAGE_kmod-usb-storage=y
+          CONFIG_PACKAGE_kmod-usb-storage-uas=y
+          CONFIG_PACKAGE_kmod-fs-ext4=y
+          CONFIG_PACKAGE_kmod-fs-vfat=y
+          CONFIG_PACKAGE_kmod-fs-exfat=y
+          CONFIG_PACKAGE_kmod-fs-ntfs3=y
+          CONFIG_PACKAGE_kmod-nls-cp437=y
+          CONFIG_PACKAGE_kmod-nls-iso8859-1=y
+          CONFIG_PACKAGE_kmod-nls-utf8=y
+          CONFIG_PACKAGE_block-mount=y
+          CONFIG_PACKAGE_e2fsprogs=y
+          CONFIG_PACKAGE_ksmbd-server=y
+          CONFIG_PACKAGE_ttyd=y
+          CONFIG_PACKAGE_luci-app-ttyd=y
+          CONFIG_PACKAGE_htop=y
+          CONFIG_PACKAGE_tmux=y
+          CONFIG_PACKAGE_nano=y
+          CONFIG_PACKAGE_bash=y
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_iperf3=y
+          CONFIG_PACKAGE_tcpdump=y
+          CONFIG_PACKAGE_socat=y
+          EOF
+
+      - name: Feeds and defconfig
+        run: |
+          cd lede
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          make defconfig
+          wc -l < .config
+          echo "package lines: $(grep -c '^CONFIG_PACKAGE_' .config || true)"
+          grep -nE '^CONFIG_PACKAGE_(kmod-usb-net-cdc-ether|luci-app-ttyd|ksmbd-server)=' .config || true
+          grep -q '^CONFIG_TARGET_DEVICE_ath79_generic_DEVICE_zte_e8820=y' .config || { echo "FATAL: device not selected"; exit 1; }
+          cp .config config-used.txt
+
+      - name: Build
+        run: |
+          cd lede
+          set -o pipefail
+          make -j"$(nproc)" 2>&1 | tee build.log
+
+      - name: Embed art at 0x1FF0000
+        run: |
+          cd lede
+          python3 - <<'PY'
+          import glob
+          art = open('../art.bin', 'rb').read()
+          assert len(art) == 0x10000, len(art)
+          cands = sorted(glob.glob('bin/targets/ath79/generic/*zte_e8820*squashfs-sysupgrade.bin'))
+          print('candidates:', cands)
+          src = cands[0]
+          data = open(src, 'rb').read()
+          limit = 0x1FA0000
+          assert len(data) <= limit, (len(data), hex(limit))
+          out = data + b'\xff' * (limit - len(data)) + art
+          assert len(out) == 0x1FB0000
+          open('E8820-32M-LEDE-6.6-art.bin', 'wb').write(out)
+          print('final size', len(out), hex(len(out)))
+          PY
+          ls -l E8820-32M-LEDE-6.6-art.bin
+          ls -l bin/targets/ath79/generic/
+
+      - name: Upload firmware
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e8820-32m-lede
+          path: |
+            lede/E8820-32M-LEDE-6.6-art.bin
+            lede/bin/targets/ath79/generic/*.bin
+            lede/bin/targets/ath79/generic/*.manifest
+            lede/bin/targets/ath79/generic/sha256sums
+            lede/config-used.txt
+          if-no-files-found: warn
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lede-build-log
+          path: lede/build.log
+          if-no-files-found: warn
