@@ -28,9 +28,31 @@ jobs:
           cd immortalwrt
           git log --oneline -1
 
+      - name: Patch 32MB layout
+        run: |
+          cd immortalwrt
+          bash ../patch.sh
+
+      - name: Add helloworld feed (ssr-plus)
+        run: |
+          cd immortalwrt
+          sed -i '/helloworld/d' feeds.conf.default
+          echo "src-git helloworld https://github.com/fw876/helloworld.git" >> feeds.conf.default
+          ./scripts/feeds update helloworld
+          ./scripts/feeds install -a -f -p helloworld
+          ls package/feeds/helloworld | head
+
+      - name: Feeds update and install
+        run: |
+          cd immortalwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
       - name: Write .config
         run: |
-          cat > immortalwrt/.config <<'EOF'
+          cd immortalwrt
+          rm -f .config
+          cat > .config <<'EOF'
           CONFIG_TARGET_ath79=y
           CONFIG_TARGET_ath79_generic=y
           CONFIG_TARGET_MULTI_PROFILE=y
@@ -143,39 +165,48 @@ jobs:
           CONFIG_PACKAGE_smartdns=y
           CONFIG_PACKAGE_luci-app-smartdns=y
           CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
+          # CONFIG_PACKAGE_dnsmasq is not set
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_luci-app-ssr-plus=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_ShadowsocksR_Libev_Client=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Libev_Client=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_NONE_V2RAY=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_Nftables_Transparent_Proxy=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-nft-socket=y
+          CONFIG_PACKAGE_kmod-nft-nat=y
           EOF
 
-      - name: Patch 32MB layout
+      - name: Defconfig and diagnostics
         run: |
           cd immortalwrt
-          bash ../patch.sh
-
-      - name: Feeds and defconfig
-        run: |
-          cd immortalwrt
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
           make defconfig
+          echo "=== config stats ==="
+          wc -l < .config
+          echo "package lines: $(grep -c '^CONFIG_PACKAGE_' .config || true)"
+          grep -nE '^CONFIG_PACKAGE_(mwan3|aria2|luci-app-ssr-plus|luci-app-ddns|dnsmasq-full)=' .config || echo "none of the sample packages found"
           echo "=== target selection ==="
           grep -E "CONFIG_TARGET_MULTI_PROFILE|CONFIG_TARGET_PER_DEVICE_ROOTFS|CONFIG_TARGET_DEVICE_ath79_generic_DEVICE_zte_e8820" .config || true
           grep -q "^CONFIG_TARGET_DEVICE_ath79_generic_DEVICE_zte_e8820=y" .config || { echo "FATAL: zte_e8820 not selected"; exit 1; }
+          cp .config config-used.txt
 
-      - name: Verify extra packages resolved
+      - name: Verify packages resolved
         run: |
           cd immortalwrt
           missing=""
-          for p in mwan3 luci-app-mwan3 nlbwmon luci-app-nlbwmon etherwake luci-app-wol \
+          for p in mwan3 luci-app-mwan3 nlbwmon luci-app-nlbwmon luci-app-wol \
                    aria2 luci-app-aria2 filebrowser luci-app-filebrowser \
-                   kmod-usb-printer p910nd luci-app-p910nd luci-app-temp-status \
-                   zerotier luci-app-zerotier luci-app-commands vnstat2 luci-app-vnstat2 \
-                   frpc luci-app-frpc adblock luci-app-adblock smartdns luci-app-smartdns; do
+                   p910nd luci-app-p910nd luci-app-temp-status \
+                   zerotier luci-app-zerotier luci-app-commands luci-app-vnstat2 \
+                   luci-app-frpc luci-app-adblock luci-app-smartdns \
+                   luci-app-ssr-plus dnsmasq-full shadowsocksr-libev-ssr-redir; do
             grep -q "^CONFIG_PACKAGE_$p=y$" .config || missing="$missing $p"
           done
           if [ -n "$missing" ]; then
             echo "MISSING PACKAGES:$missing"
             exit 1
           fi
-          echo "all extra packages resolved"
+          echo "all packages resolved"
 
       - name: Build
         run: |
@@ -214,6 +245,7 @@ jobs:
             immortalwrt/bin/targets/ath79/generic/*.bin
             immortalwrt/bin/targets/ath79/generic/*.manifest
             immortalwrt/bin/targets/ath79/generic/sha256sums
+            immortalwrt/config-used.txt
           if-no-files-found: warn
 
       - name: Upload build log
