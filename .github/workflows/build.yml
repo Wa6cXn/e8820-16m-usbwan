@@ -102,6 +102,47 @@ jobs:
           CONFIG_PACKAGE_tcpdump=y
           CONFIG_PACKAGE_mtr=y
           CONFIG_PACKAGE_socat=y
+          CONFIG_PACKAGE_kmod-usb-serial-ftdi=y
+          CONFIG_PACKAGE_kmod-usb-serial-pl2303=y
+          CONFIG_PACKAGE_openssh-sftp-server=y
+          CONFIG_PACKAGE_mwan3=y
+          CONFIG_PACKAGE_luci-app-mwan3=y
+          CONFIG_PACKAGE_luci-i18n-mwan3-zh-cn=y
+          CONFIG_PACKAGE_nlbwmon=y
+          CONFIG_PACKAGE_luci-app-nlbwmon=y
+          CONFIG_PACKAGE_luci-i18n-nlbwmon-zh-cn=y
+          CONFIG_PACKAGE_etherwake=y
+          CONFIG_PACKAGE_luci-app-wol=y
+          CONFIG_PACKAGE_luci-i18n-wol-zh-cn=y
+          CONFIG_PACKAGE_aria2=y
+          CONFIG_PACKAGE_luci-app-aria2=y
+          CONFIG_PACKAGE_luci-i18n-aria2-zh-cn=y
+          CONFIG_PACKAGE_filebrowser=y
+          CONFIG_PACKAGE_luci-app-filebrowser=y
+          CONFIG_PACKAGE_luci-i18n-filebrowser-zh-cn=y
+          CONFIG_PACKAGE_kmod-usb-printer=y
+          CONFIG_PACKAGE_p910nd=y
+          CONFIG_PACKAGE_luci-app-p910nd=y
+          CONFIG_PACKAGE_luci-i18n-p910nd-zh-cn=y
+          CONFIG_PACKAGE_luci-app-temp-status=y
+          CONFIG_PACKAGE_luci-i18n-temp-status-zh-cn=y
+          CONFIG_PACKAGE_zerotier=y
+          CONFIG_PACKAGE_luci-app-zerotier=y
+          CONFIG_PACKAGE_luci-i18n-zerotier-zh-cn=y
+          CONFIG_PACKAGE_luci-app-commands=y
+          CONFIG_PACKAGE_luci-i18n-commands-zh-cn=y
+          CONFIG_PACKAGE_vnstat2=y
+          CONFIG_PACKAGE_luci-app-vnstat2=y
+          CONFIG_PACKAGE_luci-i18n-vnstat2-zh-cn=y
+          CONFIG_PACKAGE_frpc=y
+          CONFIG_PACKAGE_luci-app-frpc=y
+          CONFIG_PACKAGE_luci-i18n-frpc-zh-cn=y
+          CONFIG_PACKAGE_adblock=y
+          CONFIG_PACKAGE_luci-app-adblock=y
+          CONFIG_PACKAGE_luci-i18n-adblock-zh-cn=y
+          CONFIG_PACKAGE_smartdns=y
+          CONFIG_PACKAGE_luci-app-smartdns=y
+          CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
           EOF
 
       - name: Patch 32MB layout
@@ -118,6 +159,23 @@ jobs:
           echo "=== target selection ==="
           grep -E "CONFIG_TARGET_MULTI_PROFILE|CONFIG_TARGET_PER_DEVICE_ROOTFS|CONFIG_TARGET_DEVICE_ath79_generic_DEVICE_zte_e8820" .config || true
           grep -q "^CONFIG_TARGET_DEVICE_ath79_generic_DEVICE_zte_e8820=y" .config || { echo "FATAL: zte_e8820 not selected"; exit 1; }
+
+      - name: Verify extra packages resolved
+        run: |
+          cd immortalwrt
+          missing=""
+          for p in mwan3 luci-app-mwan3 nlbwmon luci-app-nlbwmon etherwake luci-app-wol \
+                   aria2 luci-app-aria2 filebrowser luci-app-filebrowser \
+                   kmod-usb-printer p910nd luci-app-p910nd luci-app-temp-status \
+                   zerotier luci-app-zerotier luci-app-commands vnstat2 luci-app-vnstat2 \
+                   frpc luci-app-frpc adblock luci-app-adblock smartdns luci-app-smartdns; do
+            grep -q "^CONFIG_PACKAGE_$p=y$" .config || missing="$missing $p"
+          done
+          if [ -n "$missing" ]; then
+            echo "MISSING PACKAGES:$missing"
+            exit 1
+          fi
+          echo "all extra packages resolved"
 
       - name: Build
         run: |
