@@ -146,8 +146,6 @@ jobs:
           CONFIG_PACKAGE_p910nd=y
           CONFIG_PACKAGE_luci-app-p910nd=y
           CONFIG_PACKAGE_luci-i18n-p910nd-zh-cn=y
-          CONFIG_PACKAGE_luci-app-temp-status=y
-          CONFIG_PACKAGE_luci-i18n-temp-status-zh-cn=y
           CONFIG_PACKAGE_zerotier=y
           CONFIG_PACKAGE_luci-app-zerotier=y
           CONFIG_PACKAGE_luci-i18n-zerotier-zh-cn=y
@@ -196,7 +194,7 @@ jobs:
           missing=""
           for p in mwan3 luci-app-mwan3 nlbwmon luci-app-nlbwmon luci-app-wol \
                    aria2 luci-app-aria2 filebrowser luci-app-filebrowser \
-                   p910nd luci-app-p910nd luci-app-temp-status \
+                   p910nd luci-app-p910nd \
                    zerotier luci-app-zerotier luci-app-commands luci-app-vnstat2 \
                    luci-app-frpc luci-app-adblock luci-app-smartdns \
                    luci-app-ssr-plus dnsmasq-full shadowsocksr-libev-ssr-redir; do
